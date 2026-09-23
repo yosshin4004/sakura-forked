@@ -2453,6 +2453,17 @@ bool CMacro::HandleFunction(CEditView *View, EFunctionCode ID, VARIANT *Argument
 			else if (varCopy.Data.iVal == 1) bInsSpace = true;
 			return true;
 		}
+	case F_GETASYNCKEYSTATE:
+		{
+			if( ArgSize != 1 ){
+				return false;
+			}
+			if( !VariantToI4(varCopy, Arguments[0]) ){
+				return false;
+			}
+			Wrap( &Result )->Receive( static_cast<int>(::GetAsyncKeyState(varCopy.Data.lVal)) );
+			return true;
+		}
 	default:
 		return false;
 	}
