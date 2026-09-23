@@ -263,6 +263,20 @@ CLayoutInt CCaret::MoveCursor(
 		}
 	}
 	//	To Here 2007.07.28 じゅうじ
+
+	// EOFだけの行が表示域の1行下に来たときは、末尾への改行入力で数行まとめて
+	// スクロールしないように、必要最小限の1行スクロールにする。
+	{
+		const CLayoutInt nLayoutLineCount = m_pEditDoc->m_cLayoutMgr.GetLineCount();
+		if( 0 < nLayoutLineCount
+			&& ptWk_CaretPos.GetY2() >= nLayoutLineCount - 3
+			&& nScrollRowNum < CLayoutInt(-1)
+			&& ptWk_CaretPos.GetY2() <= m_pEditView->GetTextArea().GetBottomLine()
+		){
+			nScrollRowNum = CLayoutInt(-1);
+		}
+	}
+
 	if( bScroll ){
 		if( abs( (Int)nScrollRowNum ) < 7 &&
 			( m_pEditView->GetSelectionInfo().IsMouseSelecting() || m_pEditView->m_bDragMode )){
