@@ -4,9 +4,11 @@
 *.bat text eol=crlf
 Makefile text eol=lf
 sakura_rc.h text eol=crlf
-*.rc text working-tree-encoding=utf-16le-bom eol=crlf
-*.rc2 text working-tree-encoding=utf-16le-bom eol=crlf
-*.ps1 text working-tree-encoding=utf-16le-bom eol=crlf
+
+*.rc binary
+*.rc2 binary
+*.ps1 binary
+
 *.config text eol=crlf
 *.csproj text eol=crlf
 *.filters text eol=crlf
