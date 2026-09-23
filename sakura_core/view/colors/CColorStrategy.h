@@ -101,6 +101,7 @@ struct SColorStrategyInfo{
 	CColor_Select*		m_pStrategySelect = nullptr;
 	EColorIndexType		m_colorIdxBackLine = COLORIDX_TEXT;
 	CColor3Setting		m_cIndex = { COLORIDX_TEXT, COLORIDX_TEXT, COLORIDX_TEXT };
+	bool				m_bCppInactive = false;
 
 	//! 色の切り替え
 	bool CheckChangeColor(const CStringRef& cLineStr);

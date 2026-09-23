@@ -91,6 +91,7 @@ void CLayoutMgr::Init()
 	m_pLayoutPrevRefer = nullptr;
 	m_nLines = CLayoutInt(0);			/* 全物理行数 */
 	m_nLineTypeBot = COLORIDX_DEFAULT;
+	m_cppIfStateBot = CCppIfState{};
 
 	// EOFレイアウト位置記憶	//2006.10.07 Moca
 	m_nEOFLine = CLayoutInt(-1);
@@ -387,7 +388,8 @@ CLayout* CLayoutMgr::CreateLayout(
 	EColorIndexType	nTypePrev,
 	CLayoutInt		nIndent,
 	CLayoutInt		nPosX,
-	CLayoutColorInfo*	colorInfo
+	CLayoutColorInfo*	colorInfo,
+	const CCppIfState& cppIfState
 )
 {
 	CLayout* pLayout = new (m_layoutMemRes->allocate(sizeof(CLayout))) CLayout(
@@ -396,7 +398,8 @@ CLayout* CLayoutMgr::CreateLayout(
 		nLength,
 		nTypePrev,
 		nIndent,
-		colorInfo
+		colorInfo,
+		cppIfState
 	);
 
 	if( pCDocLine->GetEol().IsNone() ){

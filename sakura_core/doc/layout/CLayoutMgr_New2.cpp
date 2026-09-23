@@ -30,6 +30,7 @@ void CLayoutMgr::ReplaceData_CLayoutMgr(
 	/* 置換先頭位置のレイアウト情報 */
 	EColorIndexType	nCurrentLineType = COLORIDX_DEFAULT;
 	CLayoutColorInfo*	colorInfo = nullptr;
+	CCppIfState cppIfState;
 	CLayoutInt		nLineWork = pArg->sDelRange.GetFrom().GetY2();
 
 	CLayout*		pLayoutWork = SearchLineByLayoutY( pArg->sDelRange.GetFrom().GetY2() );
@@ -40,10 +41,12 @@ void CLayoutMgr::ReplaceData_CLayoutMgr(
 		}
 		nCurrentLineType = pLayoutWork->GetColorTypePrev();
 		colorInfo = pLayoutWork->GetLayoutExInfo()->DetachColorInfo();
+		cppIfState = pLayoutWork->GetCppIfState();
 	}else if( GetLineCount() == pArg->sDelRange.GetFrom().GetY2() ){
 		// 2012.01.05 最終行のRedo/Undoでの色分けが正しくないのを修正
 		nCurrentLineType = m_nLineTypeBot;
 		colorInfo = m_cLayoutExInfoBot.DetachColorInfo();
+		cppIfState = m_cppIfStateBot;
 	}
 
 	/*
@@ -139,6 +142,7 @@ void CLayoutMgr::ReplaceData_CLayoutMgr(
 		ptFrom,
 		nCurrentLineType,
 		colorInfo,
+		cppIfState,
 		&ctwArg,
 		&nAddInsLineNum
 	);

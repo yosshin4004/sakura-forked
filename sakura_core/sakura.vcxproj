@@ -436,6 +436,7 @@
     <ClInclude Include="..\sakura_core\view\CMiniMapView.h" />
     <ClInclude Include="..\sakura_core\view\colors\CColorStrategy.h" />
     <ClInclude Include="..\sakura_core\view\colors\CColor_Comment.h" />
+    <ClInclude Include="..\sakura_core\view\colors\CCppIfState.h" />
     <ClInclude Include="..\sakura_core\view\colors\CColor_Found.h" />
     <ClInclude Include="..\sakura_core\view\colors\CColor_Heredoc.h" />
     <ClInclude Include="..\sakura_core\view\colors\CColor_KeywordSet.h" />

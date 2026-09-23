@@ -151,6 +151,8 @@ void SColorStrategyInfo::DoChangeColor(CColor3Setting *pcColor)
 {
 	if(m_pStrategySelect){
 		m_cIndex.eColorIndex = m_pStrategySelect->GetStrategyColor();
+	}else if(m_bCppInactive){
+		m_cIndex.eColorIndex = COLORIDX_COMMENT;
 	}else if(m_pStrategyFound){
 		m_cIndex.eColorIndex = m_pStrategyFound->GetStrategyColor();
 	}else{
@@ -159,6 +161,8 @@ void SColorStrategyInfo::DoChangeColor(CColor3Setting *pcColor)
 
 	if(m_pStrategyFound){
 		m_cIndex.eColorIndex2 = m_pStrategyFound->GetStrategyColor();
+	}else if(m_bCppInactive){
+		m_cIndex.eColorIndex2 = COLORIDX_COMMENT;
 	}else{
 		m_cIndex.eColorIndex2 = CColorStrategy::GetStrategyColorSafe(m_pStrategy);
 	}

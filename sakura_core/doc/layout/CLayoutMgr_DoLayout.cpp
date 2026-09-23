@@ -18,6 +18,13 @@
 #include <atomic>
 #include <thread>
 
+static bool IsCppIfColoringEnabled(const STypeConfig* type) noexcept
+{
+	return type != nullptr
+		&& type->m_ColorInfoArr[COLORIDX_COMMENT].m_bDisp
+		&& IsCppIf0CommentRule(type->m_cBlockComments[1]);
+}
+
 //2008.07.27 kobake
 static bool _GetKeywordLength(
 	const CLayoutMgr&	cLayoutMgr,
@@ -103,7 +110,8 @@ CLayout* CLayoutMgr::SLayoutWork::_CreateLayout(CLayoutMgr* mgr)
 		this->colorPrev,
 		this->nIndent,
 		this->nPosX,
-		this->exInfoPrev.DetachColorInfo()
+		this->exInfoPrev.DetachColorInfo(),
+		this->cppIfStateLineStart
 	);
 }
 
@@ -277,7 +285,7 @@ void CLayoutMgr::_MakeOneLine(SLayoutWork* pWork, PF_OnLine pfOnLine)
 			}
 		}
 
-		if( bCheckColorEnabled ){
+		if( bCheckColorEnabled && !pWork->bCppInactiveLine ){
 			// 範囲を持つ色分けの開始終了チェック
 			color.CheckColorMODE( &pWork->pcColorStrategy, pWork->nPos, pWork->cLineStr );
 		}
@@ -340,7 +348,8 @@ void CLayoutMgr::_DoLayout(bool bBlockingHook)
 	if (nAllLineCount < 1000) {
 		// 行数が多くなければマルチスレッド処理するまでもない
 		nWorkerThreadCount = 0;
-	} else if (CColorStrategyPool::getInstance()->HasRangeBasedColorStrategies()) {
+	} else if (CColorStrategyPool::getInstance()->HasRangeBasedColorStrategies()
+		|| IsCppIfColoringEnabled(m_pTypeConfig)) {
 		// 行をまたぐ可能性のある色分けが有効の場合、途中で処理単位が分割されて
 		// しまうと色分けがおかしくなってしまうためやむなくマルチスレッド処理の対象外とする
 		nWorkerThreadCount = 0;
@@ -437,12 +446,20 @@ void CLayoutMgr::_DoLayoutSub(CDocLine* pDocLineBegin, const CDocLine* pDocLineE
 	pWork->pcColorStrategy			= nullptr;
 	pWork->colorPrev				= COLORIDX_DEFAULT;
 	pWork->nCurLine					= CLogicInt( nLineIndex );
+	pWork->bCppIfEnabled			= IsCppIfColoringEnabled(m_pTypeConfig);
+	pWork->cppIfState				= CCppIfState{};
 
 	constexpr DWORD userInterfaceInterval = 33;
 	ULONGLONG prevTime = GetTickCount64() + userInterfaceInterval;
 
 	while( pWork->pcDocLine != pDocLineEnd ){
 		pWork->cLineStr		= pWork->pcDocLine->GetStringRefWithEOL();
+		pWork->cppIfStateLineStart = pWork->cppIfState;
+		pWork->bCppInactiveLine = pWork->bCppIfEnabled && pWork->cppIfStateLineStart.IsInactive();
+		if (pWork->bCppIfEnabled && (pWork->pcColorStrategy == nullptr || pWork->bCppInactiveLine)) {
+			pWork->cppIfState.ScanLine(pWork->cLineStr.GetPtr(), pWork->cLineStr.GetLength());
+		}
+		if (pWork->bCppInactiveLine) pWork->pcColorStrategy = nullptr;
 		pWork->eKinsokuType	= KINSOKU_TYPE_NONE;	//@@@ 2002.04.20 MIK
 		pWork->nBgn			= CLogicInt(0);
 		pWork->nPos			= CLogicInt(0);
@@ -488,6 +505,7 @@ void CLayoutMgr::_DoLayoutSub(CDocLine* pDocLineBegin, const CDocLine* pDocLineE
 	// 2011.12.31 Botの色分け情報は最後に設定
 	m_nLineTypeBot = CColorStrategy::GetStrategyColorSafe(pWork->pcColorStrategy);
 	m_cLayoutExInfoBot.SetColorInfo(CColorStrategy::GetStrategyColorInfoSafe(pWork->pcColorStrategy));
+	m_cppIfStateBot = pWork->cppIfState;
 
 	m_nPrevReferLine = CLayoutInt(0);
 	m_pLayoutPrevRefer = nullptr;
@@ -516,6 +534,7 @@ void CLayoutMgr::_OnLine2(SLayoutWork* pWork)
 		pWork->pLayout = pWork->pLayout->GetNextLayout();
 		pWork->pLayout->SetColorTypePrev(pWork->colorPrev);
 		pWork->pLayout->GetLayoutExInfo()->SetColorInfo(pWork->exInfoPrev.DetachColorInfo());
+		pWork->pLayout->SetCppIfState(pWork->cppIfStateLineStart);
 		(*pWork->pnExtInsLineNum)++;								//	再描画してほしい行数+1
 	}
 	else {
@@ -554,6 +573,7 @@ CLayoutInt CLayoutMgr::DoLayout_Range(
 	CLogicPoint		_ptDelLogicalFrom,
 	EColorIndexType	nCurrentLineType,
 	CLayoutColorInfo*	colorInfo,
+	const CCppIfState& cppIfState,
 	const CalTextWidthArg*	pctwArg,
 	CLayoutInt*		_pnExtInsLineNum
 )
@@ -573,6 +593,8 @@ CLayoutInt CLayoutMgr::DoLayout_Range(
 	pWork->pcColorStrategy			= CColorStrategyPool::getInstance()->GetStrategyByColor(nCurrentLineType);
 	pWork->colorPrev				= nCurrentLineType;
 	pWork->exInfoPrev.SetColorInfo(colorInfo);
+	pWork->cppIfState				= cppIfState;
+	pWork->bCppIfEnabled			= IsCppIfColoringEnabled(m_pTypeConfig);
 	pWork->bNeedChangeCOMMENTMODE	= false;
 	if( nullptr == pWork->pLayout ){
 		pWork->nCurLine = CLogicInt(0);
@@ -592,6 +614,12 @@ CLayoutInt CLayoutMgr::DoLayout_Range(
 
 	while( nullptr != pWork->pcDocLine ){
 		pWork->cLineStr		= pWork->pcDocLine->GetStringRefWithEOL();
+		pWork->cppIfStateLineStart = pWork->cppIfState;
+		pWork->bCppInactiveLine = pWork->bCppIfEnabled && pWork->cppIfStateLineStart.IsInactive();
+		if (pWork->bCppIfEnabled && (pWork->pcColorStrategy == nullptr || pWork->bCppInactiveLine)) {
+			pWork->cppIfState.ScanLine(pWork->cLineStr.GetPtr(), pWork->cLineStr.GetLength());
+		}
+		if (pWork->bCppInactiveLine) pWork->pcColorStrategy = nullptr;
 		pWork->eKinsokuType	= KINSOKU_TYPE_NONE;	//@@@ 2002.04.20 MIK
 		pWork->nBgn			= CLogicInt(0);
 		pWork->nPos			= CLogicInt(0);
@@ -625,6 +653,8 @@ CLayoutInt CLayoutMgr::DoLayout_Range(
 					pWork->bNeedChangeCOMMENTMODE = true;
 				}else if( nullptr == pWork->exInfoPrev.GetColorInfo() && pWork->pLayout->GetNextLayout()->GetColorInfo() ){
 					pWork->bNeedChangeCOMMENTMODE = true;
+				}else if( pWork->cppIfState != pWork->pLayout->GetNextLayout()->GetCppIfState() ){
+					pWork->bNeedChangeCOMMENTMODE = true;
 				}else{
 					break;
 				}
@@ -640,6 +670,7 @@ CLayoutInt CLayoutMgr::DoLayout_Range(
 	if( pWork->nCurLine == m_pcDocLineMgr->GetLineCount() ){
 		m_nLineTypeBot = CColorStrategy::GetStrategyColorSafe(pWork->pcColorStrategy);
 		m_cLayoutExInfoBot.SetColorInfo(CColorStrategy::GetStrategyColorInfoSafe(pWork->pcColorStrategy));
+		m_cppIfStateBot = pWork->cppIfState;
 	}
 
 	// 2009.08.28 nasukoji	テキストが編集されたら最大幅を算出する
@@ -778,6 +809,8 @@ void CLayoutMgr::_AppendAsMove( CLayoutMgr& other )
 	m_pLayoutBot = other.GetBottomLayout();
 
 	m_nLines += other.GetLineCount();
+	m_nLineTypeBot = other.m_nLineTypeBot;
+	m_cppIfStateBot = other.m_cppIfStateBot;
 
 	// 所有権が移ったので空っぽにしておく
 	other.Init();

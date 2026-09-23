@@ -24,6 +24,7 @@
 #include "mem/CMemory.h"// 2002/4/21 YAZAKI
 #include "CLayoutExInfo.h"
 #include "view/colors/EColorIndexType.h"
+#include "view/colors/CCppIfState.h"
 
 class CLayout;
 class CLayoutMgr;
@@ -46,7 +47,8 @@ public:
 		CLogicInt		nLength,		//!< 実データ内データ長
 		EColorIndexType	nTypePrev,
 		CLayoutInt		nTypeIndent,
-		CLayoutColorInfo*		pColorInfo
+		CLayoutColorInfo*		pColorInfo,
+		const CCppIfState& cppIfState
 	)
 	{
 		m_pPrev			= nullptr;
@@ -57,6 +59,7 @@ public:
 		m_nTypePrev		= nTypePrev;	// タイプ 0=通常 1=行コメント 2=ブロックコメント 3=シングルクォーテーション文字列 4=ダブルクォーテーション文字列
 		m_nIndent		= nTypeIndent;	// このレイアウト行のインデント数 @@@ 2002.09.23 YAZAKI
 		m_cExInfo.SetColorInfo(pColorInfo);
+		m_cppIfState = cppIfState;
 	}
 	~CLayout();
 	void DUMP( void );
@@ -86,6 +89,10 @@ public:
 	{
 		m_nTypePrev=n;
 	}
+	void SetCppIfState(const CCppIfState& state)
+	{
+		m_cppIfState = state;
+	}
 	void SetLayoutWidth(CLayoutInt nWidth){ m_nLayoutWidth = nWidth; }
 
 	//!レイアウト幅を計算。改行は含まない。2007.10.11 kobake
@@ -111,6 +118,8 @@ public:
 	//その他属性参照
 	const CEol& GetLayoutEol() const{ return m_cEol; }
 	const CLayoutColorInfo* GetColorInfo() const{ return m_cExInfo.GetColorInfo(); }
+	const CCppIfState& GetCppIfState() const{ return m_cppIfState; }
+	bool IsCppInactive() const{ return m_cppIfState.IsInactive(); }
 	CLayoutExInfo* GetLayoutExInfo(){
 		return &m_cExInfo;
 	}
@@ -130,6 +139,7 @@ private:
 	CEol				m_cEol;
 	CLayoutInt			m_nLayoutWidth;		//!< このレイアウト行の改行を含むレイアウト長（「折り返さない」選択時のみ）	// 2009.08.28 nasukoji
 	CLayoutExInfo		m_cExInfo;			//!< 色分け詳細情報
+	CCppIfState			m_cppIfState;		//!< 論理行先頭のC/C++プリプロセッサ状態
 
 	DISALLOW_COPY_AND_ASSIGN(CLayout);
 };

@@ -8,6 +8,7 @@
 #include "window/EditorTestSuite.hpp"
 
 #include "view/colors/CColor_Comment.h"
+#include "view/colors/CCppIfState.h"
 #include "view/colors/CColor_Heredoc.h"
 #include "view/colors/CColor_Numeric.h"
 #include "view/colors/CColor_Quote.h"
@@ -16,6 +17,66 @@
 namespace view::color {
 
 using namespace std::literals::string_view_literals;
+
+static void ScanCppIfLine(CCppIfState& state, std::wstring_view line)
+{
+	state.ScanLine(line.data(), static_cast<int>(line.size()));
+}
+
+TEST(CppIfStateTest, RecognizesZeroAndNonzeroIntegerConditions)
+{
+	CCppIfState state;
+
+	ScanCppIfLine(state, L"#if (0)");
+	EXPECT_THAT(state.IsInactive(), IsTrue());
+	ScanCppIfLine(state, L"#else");
+	EXPECT_THAT(state.IsInactive(), IsFalse());
+	ScanCppIfLine(state, L"#endif");
+	EXPECT_THAT(state.IsInactive(), IsFalse());
+
+	ScanCppIfLine(state, L"#if 0x10UL // nonzero");
+	EXPECT_THAT(state.IsInactive(), IsFalse());
+	ScanCppIfLine(state, L"#else");
+	EXPECT_THAT(state.IsInactive(), IsTrue());
+	ScanCppIfLine(state, L"#endif");
+	EXPECT_THAT(state.IsInactive(), IsFalse());
+}
+
+TEST(CppIfStateTest, TreatsUnknownConditionAsBothBranchesActive)
+{
+	CCppIfState state;
+
+	ScanCppIfLine(state, L"#if FEATURE_A && FEATURE_B");
+	EXPECT_THAT(state.IsInactive(), IsFalse());
+	ScanCppIfLine(state, L"#else");
+	EXPECT_THAT(state.IsInactive(), IsFalse());
+	ScanCppIfLine(state, L"#endif");
+	EXPECT_THAT(state.IsInactive(), IsFalse());
+
+	ScanCppIfLine(state, L"#ifdef FEATURE_A");
+	EXPECT_THAT(state.IsInactive(), IsFalse());
+	ScanCppIfLine(state, L"#else");
+	EXPECT_THAT(state.IsInactive(), IsFalse());
+	ScanCppIfLine(state, L"#endif");
+	EXPECT_THAT(state.IsInactive(), IsFalse());
+}
+
+TEST(CppIfStateTest, KeepsParentInactiveAcrossNestedBranches)
+{
+	CCppIfState state;
+
+	ScanCppIfLine(state, L"#if 0");
+	ScanCppIfLine(state, L"#if 1");
+	EXPECT_THAT(state.IsInactive(), IsTrue());
+	ScanCppIfLine(state, L"#else");
+	EXPECT_THAT(state.IsInactive(), IsTrue());
+	ScanCppIfLine(state, L"#endif");
+	EXPECT_THAT(state.IsInactive(), IsTrue());
+	ScanCppIfLine(state, L"#else");
+	EXPECT_THAT(state.IsInactive(), IsFalse());
+	ScanCppIfLine(state, L"#endif");
+	EXPECT_THAT(state.IsInactive(), IsFalse());
+}
 
 struct TestCase {
 	const wchar_t* text;
@@ -295,6 +356,18 @@ TEST_F(ColorStrategyTest, BlockCommentProperties)
 
 	type.m_ColorInfoArr[COLORIDX_COMMENT].m_bDisp = false;
 	EXPECT_THAT(block1.Disp(), IsFalse());
+}
+
+TEST_F(ColorStrategyTest, CppIfZeroRuleUsesDedicatedColoring)
+{
+	auto& type = GetTypeConfig();
+	type.m_ColorInfoArr[COLORIDX_COMMENT].m_bDisp = true;
+	type.m_cBlockComments[1].SetBlockCommentRule(L"#if 0", L"#endif");
+
+	CColor_BlockComment block2(COLORIDX_BLOCK2);
+	block2.Update();
+
+	EXPECT_THAT(block2.Disp(), IsFalse());
 }
 
 TEST_F(ColorStrategyTest, BlockCommentUsesCorrespondingDelimiter)

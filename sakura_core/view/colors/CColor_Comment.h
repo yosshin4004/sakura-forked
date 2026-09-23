@@ -10,6 +10,8 @@
 #pragma once
 
 #include "view/colors/CColorStrategy.h"
+#include "view/colors/CCppIfState.h"
+
 
 // -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- //
 //                        行コメント                           //
@@ -54,6 +56,9 @@ public:
 	bool Disp() const override{
 		// タイプ別設定 『カラー』プロパティのコメントのリストアイテムのチェックが付いているか
 		if (!m_pTypeData->m_ColorInfoArr[COLORIDX_COMMENT].m_bDisp)
+			return false;
+		// C/C++既定の #if 0 規則は、ネストと #else を扱う専用処理に任せる。
+		if (m_nType == COLORIDX_BLOCK2 && IsCppIf0CommentRule(*m_pcBlockComment))
 			return false;
 		// ブロック型の始点・終端記号が入力されているか
 		return m_pcBlockComment->getBlockFromLen() > 0 && m_pcBlockComment->getBlockToLen() > 0;

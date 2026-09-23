@@ -356,6 +356,7 @@ CColor3Setting CEditView::GetColorIndex(
 		CColor3Setting cColor = { COLORIDX_TEXT, COLORIDX_TEXT, COLORIDX_TEXT };
 		return cColor;
 	}
+	pInfo->m_bCppInactive = pcLayout->IsCppInactive();
 	// 2014.12.30 Skipモードの時もCOLORIDX_TEXT
 	if (CColorStrategyPool::getInstance()->IsSkipBeforeLayout()) {
 		CColor3Setting cColor = { COLORIDX_TEXT, COLORIDX_TEXT, COLORIDX_TEXT };
@@ -965,6 +966,7 @@ bool CEditView::DrawLayoutLine(SColorStrategyInfo* pInfo)
 	CTypeSupport cTextType(this,COLORIDX_TEXT);
 
 	const CLayout* pcLayout = pInfo->m_pDispPos->GetLayoutRef(); //m_pcEditDoc->m_cLayoutMgr.SearchLineByLayoutY( pInfo->pDispPos->GetLayoutLineRef() );
+	pInfo->m_bCppInactive = pcLayout != nullptr && pcLayout->IsCppInactive();
 
 	// レイアウト情報
 	if( pcLayout ){

@@ -622,6 +622,9 @@
     <ClInclude Include="..\sakura_core\view\colors\CColor_Comment.h">
       <Filter>Cpp Source Files\view\colors</Filter>
     </ClInclude>
+    <ClInclude Include="..\sakura_core\view\colors\CCppIfState.h">
+      <Filter>Cpp Source Files\view\colors</Filter>
+    </ClInclude>
     <ClInclude Include="..\sakura_core\view\colors\CColor_Found.h">
       <Filter>Cpp Source Files\view\colors</Filter>
     </ClInclude>

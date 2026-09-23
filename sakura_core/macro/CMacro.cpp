@@ -2187,7 +2187,8 @@ bool CMacro::HandleFunction(CEditView *View, EFunctionCode ID, VARIANT *Argument
 					CLogicXInt(tmpLenWithEol1),
 					COLORIDX_TEXT,
 					offset,
-					nullptr
+					nullptr,
+					CCppIfState{}
 				);
 				CLayoutXInt width = View->LineIndexToColumn(&tmpLayout, tmpDocLine.GetLengthWithEOL()) - offset;
 				Wrap( &Result )->Receive( (Int)width );
