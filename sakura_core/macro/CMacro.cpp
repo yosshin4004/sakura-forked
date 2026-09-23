@@ -2464,6 +2464,11 @@ bool CMacro::HandleFunction(CEditView *View, EFunctionCode ID, VARIANT *Argument
 			Wrap( &Result )->Receive( static_cast<int>(::GetAsyncKeyState(varCopy.Data.lVal)) );
 			return true;
 		}
+	case F_TOUCH:
+		{
+			View->m_pcEditDoc->m_cDocEditor.SetModified(true, false);
+			return true;
+		}
 	default:
 		return false;
 	}

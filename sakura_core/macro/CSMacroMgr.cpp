@@ -484,6 +484,7 @@ MacroFuncInfo CSMacroMgr::m_MacroFuncInfoArr[] =
 	{F_GETVIEWTOP,				L"GetViewTop",				{VT_EMPTY, VT_EMPTY, VT_EMPTY, VT_EMPTY},	VT_I4,		nullptr }, //画面に表示される一番上の行番号を取得
 	{F_CHGINSSPACE,				L"ChangeInsertSpace",		{VT_I4,    VT_EMPTY, VT_EMPTY, VT_EMPTY},	VT_I4,		nullptr }, // SPACEの挿入の変更
 	{F_GETASYNCKEYSTATE,		L"GetAsyncKeyState",		{VT_I4,    VT_EMPTY, VT_EMPTY, VT_EMPTY},	VT_I4,		nullptr }, //Win32 API GetAsyncKeyState の呼び出し
+	{F_TOUCH,					L"Touch",					{VT_EMPTY, VT_EMPTY, VT_EMPTY, VT_EMPTY},	VT_I4,		nullptr }, //テキスト更新フラグを強制的に立てる
 
 	//	終端
 	//	Jun. 27, 2002 genta
