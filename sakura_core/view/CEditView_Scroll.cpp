@@ -28,6 +28,8 @@
 #include "CRuler.h"
 #include "env/DLLSHAREDATA.h"
 #include "window/CEditWnd.h"
+#include "debug/CInputLatencyTrace.h"
+#include "window/CInputDispatchScope.h"
 #include "types/CTypeSupport.h"
 #include <limits.h>
 #include "config/app_constants.h"
@@ -251,13 +253,16 @@ CLayoutInt CEditView::OnHScroll( int nScrollCode, int nPos )
 	return nScrollVal;
 }
 
-static void setScrollInfoIfNeeded(HWND hWndScrollBar, int nMax, UINT nPage, int nPos, BOOL bRedraw)
+static void setScrollInfoIfNeeded(HWND hWndScrollBar, int nMax, UINT nPage, int nPos, BOOL bRedraw, bool vertical)
 {
 	SCROLLINFO siPrev;
 	siPrev.cbSize = sizeof(siPrev);
 	siPrev.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
-	if (!::GetScrollInfo( hWndScrollBar, SB_CTL, &siPrev )) {
-		return;
+	{
+		INPUT_TRACE_VIEW_SCOPE(getTrace, vertical ? "VScrollGetInfo" : "HScrollGetInfo", hWndScrollBar);
+		if (!::GetScrollInfo( hWndScrollBar, SB_CTL, &siPrev )) {
+			return;
+		}
 	}
 	// nPage と nPos を範囲内に収める
 	// https://docs.microsoft.com/en-ca/windows/desktop/api/winuser/nf-winuser-setscrollinfo#remarks
@@ -284,7 +289,29 @@ static void setScrollInfoIfNeeded(HWND hWndScrollBar, int nMax, UINT nPage, int 
 		si.nMax  = nMax;
 		si.nPage = nPage;
 		si.nPos  = nPos;
-		::SetScrollInfo( hWndScrollBar, SB_CTL, &si, bRedraw );
+		const bool positionOnly = siPrev.nMin == nMin && siPrev.nMax == nMax && siPrev.nPage == nPage;
+		const bool canDefer = vertical && bRedraw && positionOnly && CInputDispatchScope::IsActive();
+		bool deferRedraw = canDefer && InputLatencyMitigationsEnabled();
+#ifdef SAKURA_TRACE_INPUT
+		const char* traceName = vertical ? "VScrollSetInfo" : "HScrollSetInfo";
+		static const bool skipVerticalRedraw =
+			::GetEnvironmentVariableW(L"SAKURA_TRACE_SKIP_VSCROLL_REDRAW", nullptr, 0) != 0;
+		if (canDefer && skipVerticalRedraw) {
+			deferRedraw = false;
+			bRedraw = FALSE;
+			traceName = "VScrollSetInfoNoRedraw";
+		} else if (deferRedraw) {
+			traceName = "VScrollSetInfoDeferredRedraw";
+		}
+#endif
+		{
+			INPUT_TRACE_VIEW_SCOPE(setTrace, traceName, hWndScrollBar);
+			::SetScrollInfo( hWndScrollBar, SB_CTL, &si, deferRedraw ? FALSE : bRedraw );
+		}
+		if (deferRedraw) {
+			INPUT_TRACE_VIEW_SCOPE(invalidateTrace, "VScrollInvalidate", hWndScrollBar);
+			::InvalidateRect(hWndScrollBar, nullptr, FALSE);
+		}
 	}
 }
 
@@ -323,7 +350,7 @@ void CEditView::AdjustScrollBars( BOOL bRedraw )
 							  (Int)nAllLines / nVScrollRate - 1,					/* 全行数 */
 							  (Int)GetTextArea().m_nViewRowNum / nVScrollRate,		/* 表示域の行数 */
 							  (Int)GetTextArea().GetViewTopLine() / nVScrollRate,	/* 表示域の一番上の行(0開始) */
-							  bRedraw
+							  bRedraw, true
 		);
 		m_nVScrollRate = nVScrollRate;				/* 垂直スクロールバーの縮尺 */
 		
@@ -345,7 +372,7 @@ void CEditView::AdjustScrollBars( BOOL bRedraw )
 							  (Int)GetRightEdgeForScrollBar() - 1,		// 2009.08.28 nasukoji	スクロールバー制御用の右端座標を取得
 							  (Int)GetTextArea().m_nViewColNum,			/* 表示域の桁数 */
 							  (Int)GetTextArea().GetViewLeftCol(),		/* 表示域の一番左の桁(0開始) */
-							  bRedraw
+							  bRedraw, false
 		);
 
 		//	2006.1.28 aroka 判定条件誤り修正 (バーが消えてもスクロールしない)
@@ -386,6 +413,7 @@ CLayoutInt CEditView::ScrollAtV( CLayoutInt nPos, BOOL bRedrawScrollBar )
 	}
 	/* 垂直スクロール量（行数）の算出 */
 	nScrollRowNum = GetTextArea().GetViewTopLine() - nPos;
+	INPUT_TRACE_VIEW_EVENT("ViewVerticalScroll", GetHwnd());
 
 	/* スクロール */
 	if( t_abs( nScrollRowNum ) >= GetTextArea().m_nViewRowNum ){
@@ -523,6 +551,7 @@ CLayoutInt CEditView::ScrollAtH( CLayoutInt nPos, BOOL bRedrawScrollBar )
 
 void CEditView::ScrollDraw(CLayoutInt nScrollRowNum, CLayoutInt nScrollColNum, const RECT& rcScroll, const RECT& rcClip, const RECT& rcClip2)
 {
+	INPUT_TRACE_VIEW_SCOPE(scrollDrawTrace, "ViewScrollDraw", GetHwnd());
 	const CTextArea& area = GetTextArea();
 
 	// 背景は画面に対して固定か
@@ -544,6 +573,7 @@ void CEditView::ScrollDraw(CLayoutInt nScrollRowNum, CLayoutInt nScrollColNum, c
 		);
 		// From Here 2007.09.09 Moca 互換BMPによる画面バッファ
 		if( m_hbmpCompatBMP ){
+			INPUT_TRACE_VIEW_SCOPE(bitmapTrace, "ViewScrollBitmapBitBlt", GetHwnd());
 			// 互換BMPもスクロール処理のためにBitBltで移動させる
 			::BitBlt(
 				m_hdcCompatDC,
@@ -596,14 +626,19 @@ void CEditView::ScrollDraw(CLayoutInt nScrollRowNum, CLayoutInt nScrollColNum, c
 	// To Here 2007.09.09 Moca
 
 	if( nScrollRowNum != 0 ){
-		InvalidateRect( &rcClip );
+		{
+			INPUT_TRACE_VIEW_SCOPE(invalidateTrace, "ViewScrollInvalidate", GetHwnd());
+			InvalidateRect( &rcClip );
+		}
 		if( nScrollColNum != 0 ){
 			RECT lineNumClip;
 			GetTextArea().GenerateLineNumberRect(&lineNumClip);
+			INPUT_TRACE_VIEW_SCOPE(invalidateTrace, "ViewScrollInvalidate", GetHwnd());
 			InvalidateRect( &lineNumClip, FALSE );
 		}
 	}
 	if( nScrollColNum != 0 ){
+		INPUT_TRACE_VIEW_SCOPE(invalidateTrace, "ViewScrollInvalidate", GetHwnd());
 		InvalidateRect( &rcClip2, FALSE );
 	}
 	UpdateWindow();
@@ -647,7 +682,10 @@ void CEditView::MiniMapRedraw(bool bUpdateAll)
 		rcMiniMap.top = miniMap.GetTextArea().GenerateYPx(nDrawTopTop);
 		rcMiniMap.bottom = miniMap.GetTextArea().GenerateYPx(nDrawTopBottom);
 		::InvalidateRect( miniMap.GetHwnd(), &rcMiniMap, FALSE );
-		::UpdateWindow( miniMap.GetHwnd() );
+		{
+			INPUT_TRACE_VIEW_SCOPE(updateTrace, "MiniMapUpdateWindow", miniMap.GetHwnd());
+			::UpdateWindow( miniMap.GetHwnd() );
+		}
 
 		if( bUpdateOne ){
 			return;
@@ -673,7 +711,10 @@ void CEditView::MiniMapRedraw(bool bUpdateAll)
 		rcMiniMap.top = miniMap.GetTextArea().GenerateYPx(nDrawBottomTop);
 		rcMiniMap.bottom = miniMap.GetTextArea().GenerateYPx(nDrawBottomBottom);
 		::InvalidateRect( miniMap.GetHwnd(), &rcMiniMap, FALSE );
-		::UpdateWindow( miniMap.GetHwnd() );
+		{
+			INPUT_TRACE_VIEW_SCOPE(updateTrace, "MiniMapUpdateWindow", miniMap.GetHwnd());
+			::UpdateWindow( miniMap.GetHwnd() );
+		}
 	}
 }
 
