@@ -64,6 +64,7 @@ struct DLLSHAREDATA;
 #define IDT_TOOLBAR		456
 #define IDT_CAPTION		457
 #define IDT_FIRST_IDLE	458
+#define IDT_STATUS_UPDATE 459
 #define IDT_SYSMENU		1357
 #define ID_TOOLBAR		100
 
@@ -269,6 +270,7 @@ public:
 	const CEditDoc*	GetDocument() const     { return m_pcEditDoc; }
 
 	//ビュー
+	bool ScheduleStatusUpdate(const CEditView& view);
 	const CEditView&	GetActiveView() const { return *m_pcEditView; }
 	CEditView&			GetActiveView()       { return *m_pcEditView; }
 	const CEditView&    GetView(int n) const { return *m_pcEditViewArr[n]; }
@@ -357,6 +359,21 @@ private:
 
 	//自ウィンドウ
 	HWND			m_hWnd = nullptr;
+	bool m_statusUpdatePending = false;
+#ifndef SAKURA_DISABLE_INPUT_LATENCY_DISPLAY
+	bool m_inputLatencyUpdatePending = false;
+	bool m_inputLatencyMeasured = false;
+	DWORD m_inputQueueAgeMs = 0;
+	double m_inputDispatchMs = 0.0;
+	struct InputLatencySample {
+		bool active;
+		DWORD queueAgeMs;
+		LARGE_INTEGER dispatchStart;
+	};
+	InputLatencySample BeginInputLatencySample(const MSG& msg, LONGLONG frequency) const;
+	void FinishInputLatencySample(const InputLatencySample& sample, LONGLONG frequency);
+	void UpdateInputLatencyStatus();
+#endif
 
 public:
 	//子ウィンドウ

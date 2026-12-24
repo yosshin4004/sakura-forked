@@ -27,6 +27,7 @@
 // 2007.10.25 kobake CViewCommanderクラスに分離
 
 #include "StdAfx.h"
+#include "debug/CInputLatencyTrace.h"
 #include "CViewCommander.h"
 #include "CViewCommander_inline.h"
 
@@ -74,6 +75,7 @@ BOOL CViewCommander::HandleCommand(
 	LPARAM			lparam4
 )
 {
+	INPUT_TRACE_SCOPE(commandTrace, "HandleCommand");
 	BOOL	bRet = TRUE;
 	bool	bRepeat = false;
 	int		nFuncID;

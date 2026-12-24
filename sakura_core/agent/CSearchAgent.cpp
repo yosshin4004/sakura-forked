@@ -5,6 +5,7 @@
 	SPDX-License-Identifier: Zlib
 */
 #include "StdAfx.h"
+#include "debug/CInputLatencyTrace.h"
 
 #include <vector>
 #include <utility>
@@ -716,6 +717,7 @@ end_of_func:;
 */
 void CSearchAgent::ReplaceData( DocLineReplaceArg* pArg, bool bEnableExtEol )
 {
+	INPUT_TRACE_SCOPE(replaceTrace, "EditDocumentReplace");
 //	MY_RUNNINGTIMER( cRunningTimer, "CDocLineMgr::ReplaceData()" );
 
 	/* 挿入によって増えた行の数 */

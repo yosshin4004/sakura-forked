@@ -24,6 +24,8 @@
 */
 
 #include "StdAfx.h"
+#include "debug/CInputLatencyTrace.h"
+#include "window/CInputDispatchScope.h"
 #include <ShlObj.h>
 
 #include "window/CEditWnd.h"
@@ -1054,6 +1056,19 @@ static inline BOOL MyIsDialogMessage(HWND hwnd, MSG* msg)
 	return ::IsDialogMessage(hwnd, msg);
 }
 
+namespace {
+constexpr const WCHAR* STATUS_BAR_WIDTH_LABELS[] = { L"", L"99999 行 9999 列", L"CRLF", L"AAAAAAAAAAAA", L"UTF-16 BOM付", L"REC", L"上書", L"9999 %"
+#ifndef SAKURA_DISABLE_INPUT_LATENCY_DISPLAY
+	, L"待ち 9999 / 処理 9999.99 ms"
+#endif
+};
+#ifndef SAKURA_DISABLE_INPUT_LATENCY_DISPLAY
+constexpr UINT_PTR IDT_INPUT_LATENCY = 460;
+// 入力遅延は末尾の表示欄。
+constexpr int INPUT_LATENCY_STATUS_PART = std::size(STATUS_BAR_WIDTH_LABELS) - 1;
+#endif
+}
+
 //複数プロセス版
 /* メッセージループ */
 //2004.02.17 Moca GetMessageのエラーチェック
@@ -1065,12 +1080,23 @@ void CEditWnd::MessageLoop( void )
 	auto hWndDM = GetHwnd();
 	DarkMode::setDarkWndNotifySafeEx(hWndDM, false, true);
 
+#ifndef SAKURA_DISABLE_INPUT_LATENCY_DISPLAY
+	LARGE_INTEGER frequency{};
+	::QueryPerformanceFrequency(&frequency);
+#endif
 	while(GetHwnd())
 	{
 		//メッセージ取得
 		ret = GetMessage(&msg,nullptr,0,0);
 		if(ret== 0)break; //WM_QUIT
 		if(ret==-1)break; //GetMessage失敗
+
+		CInputDispatchScope inputDispatch(msg.message);
+#ifndef SAKURA_DISABLE_INPUT_LATENCY_DISPLAY
+		const auto latencySample = BeginInputLatencySample(msg, frequency.QuadPart);
+#endif
+		INPUT_TRACE_MESSAGE(msg, m_pShareData->m_sNodes.m_nEditArrNum,
+			m_pcEditView ? m_pcEditView->GetHwnd() : nullptr, GetMiniMap().GetHwnd());
 
 		//ダイアログメッセージ
 		     if( MyIsDialogMessage( CPrintPreview::GetPrintPreviewBarHANDLE_Safe(m_pPrintPreview.get()),	&msg ) ){}	//!< 印刷プレビュー 操作バー
@@ -1086,17 +1112,20 @@ void CEditWnd::MessageLoop( void )
 			if (WM_KEYDOWN == msg.message &&
 				GetActiveView().m_bHokan &&
 				-1 == m_cHokanMgr.KeyProc(msg.wParam, msg.lParam)) {
-						continue;	// 補完ウィンドウが処理を実行した
+				// 補完ウィンドウが処理を実行した
 			}
-
-			if( m_hAccel && TranslateAccelerator( msg.hwnd, m_hAccel, &msg ) ){}
+			else if( m_hAccel && TranslateAccelerator( msg.hwnd, m_hAccel, &msg ) ){}
 			//通常メッセージ
 			else{
 				TranslateMessage( &msg );
 				DispatchMessage( &msg );
 			}
 		}
+#ifndef SAKURA_DISABLE_INPUT_LATENCY_DISPLAY
+		FinishInputLatencySample(latencySample, frequency.QuadPart);
+#endif
 	}
+	INPUT_TRACE_FLUSH();
 }
 
 LRESULT CEditWnd::DispatchEvent(
@@ -1512,6 +1541,12 @@ LRESULT CEditWnd::DispatchEvent(
 
 		/* タイマーを削除 */
 		::KillTimer( GetHwnd(), IDT_TOOLBAR );
+		::KillTimer( hwnd, IDT_STATUS_UPDATE );
+		m_statusUpdatePending = false;
+#ifndef SAKURA_DISABLE_INPUT_LATENCY_DISPLAY
+		::KillTimer(hwnd, IDT_INPUT_LATENCY);
+		m_inputLatencyUpdatePending = false;
+#endif
 
 		/* ドロップされたファイルを受け入れるのを解除 */
 		::DragAcceptFiles( hwnd, FALSE );
@@ -2826,6 +2861,65 @@ void CEditWnd::OnDropFiles( HDROP hDrop )
 	return;
 }
 
+bool CEditWnd::ScheduleStatusUpdate(const CEditView& view)
+{
+	if( !InputLatencyMitigationsEnabled() || !m_hWnd || !m_cStatusBar.GetStatusHwnd() || m_pcEditView != &view ){
+		return false;
+	}
+	if( !m_statusUpdatePending ){
+		m_statusUpdatePending = ::SetTimer(m_hWnd, IDT_STATUS_UPDATE, 10, nullptr) != 0;
+		if( m_statusUpdatePending ){
+			INPUT_TRACE_VIEW_EVENT("StatusUpdateScheduled", m_hWnd);
+		}
+	}
+	return m_statusUpdatePending;
+}
+
+#ifndef SAKURA_DISABLE_INPUT_LATENCY_DISPLAY
+CEditWnd::InputLatencySample CEditWnd::BeginInputLatencySample(const MSG& msg, LONGLONG frequency) const
+{
+	InputLatencySample sample{};
+	sample.active = frequency > 0 && CInputDispatchScope::IsActive()
+		&& m_pcEditView && msg.hwnd == m_pcEditView->GetHwnd();
+	if( sample.active ){
+		sample.queueAgeMs = ::GetTickCount() - msg.time;
+		::QueryPerformanceCounter(&sample.dispatchStart);
+	}
+	return sample;
+}
+
+void CEditWnd::FinishInputLatencySample(const InputLatencySample& sample, LONGLONG frequency)
+{
+	const HWND hwnd = GetHwnd();
+	if( !sample.active || !hwnd ){
+		return;
+	}
+	LARGE_INTEGER dispatchEnd{};
+	::QueryPerformanceCounter(&dispatchEnd);
+	m_inputQueueAgeMs = sample.queueAgeMs;
+	m_inputDispatchMs = 1000.0 * (dispatchEnd.QuadPart - sample.dispatchStart.QuadPart) / frequency;
+	m_inputLatencyMeasured = true;
+	if( m_cStatusBar.GetStatusHwnd() && !m_inputLatencyUpdatePending ){
+		m_inputLatencyUpdatePending = ::SetTimer(hwnd, IDT_INPUT_LATENCY, 100, nullptr) != 0;
+	}
+}
+
+void CEditWnd::UpdateInputLatencyStatus()
+{
+	if( !m_cStatusBar.GetStatusHwnd() ){
+		return;
+	}
+	if( !m_inputLatencyMeasured ){
+		m_cStatusBar.SetStatusText(INPUT_LATENCY_STATUS_PART, 0, L"待ち -- / 処理 -- ms");
+		return;
+	}
+
+	WCHAR text[64];
+	swprintf_s(text, L"待ち %lu / 処理 %.2f ms", m_inputQueueAgeMs, m_inputDispatchMs);
+	m_cStatusBar.SetStatusText(INPUT_LATENCY_STATUS_PART, 0, text);
+}
+#endif
+
 /*! WM_TIMER 処理
 	@date 2007.04.03 ryoji 新規
 	@date 2008.04.19 ryoji IDT_FIRST_IDLE での MYWM_FIRST_IDLE ポスト処理を追加
@@ -2847,6 +2941,25 @@ LRESULT CEditWnd::OnTimer( WPARAM wParam, [[maybe_unused]] LPARAM lParam )
 		break;
 	case IDT_SYSMENU:
 		OnSysMenuTimer();
+		break;
+#ifndef SAKURA_DISABLE_INPUT_LATENCY_DISPLAY
+	case IDT_INPUT_LATENCY:
+		if( m_inputLatencyUpdatePending ){
+			::KillTimer(m_hWnd, IDT_INPUT_LATENCY);
+			m_inputLatencyUpdatePending = false;
+			UpdateInputLatencyStatus();
+		}
+		break;
+#endif
+	case IDT_STATUS_UPDATE:
+		if( m_statusUpdatePending ){
+			::KillTimer(m_hWnd, IDT_STATUS_UPDATE);
+			m_statusUpdatePending = false;
+			if( m_cStatusBar.GetStatusHwnd() && m_pcEditView ){
+				INPUT_TRACE_VIEW_SCOPE(statusUpdateTrace, "DeferredStatusUpdate", m_hWnd);
+				GetActiveView().GetCaret().ShowCaretPosInfo();
+			}
+		}
 		break;
 	case IDT_FIRST_IDLE:
 		m_cDlgFuncList.m_bEditWndReady = true;	// エディタ画面の準備完了
@@ -3093,10 +3206,9 @@ LRESULT CEditWnd::OnSize2( WPARAM wParam, LPARAM lParam, bool bUpdateStatus )
 		// 2003.08.26 Moca CR0LF0廃止に従い、適当に調整
 		// 2004-02-28 yasu 文字列を出力時の書式に合わせる
 		// 幅を変えた場合にはCEditView::ShowCaretPosInfo()での表示方法を見直す必要あり．
-		// ※pszLabel[3]: ステータスバー文字コード表示領域は大きめにとっておく
-		const WCHAR* pszLabel[] = { L"", L"99999 行 9999 列", L"CRLF", L"AAAAAAAAAAAA", L"UTF-16 BOM付", L"REC", L"上書", L"9999 %" };	//Oct. 30, 2000 JEPRO 千万行も要らん	文字コード枠を広げる 2008/6/21	Uchi
-		constexpr auto nStArrNum = std::size(pszLabel);
-		int nStArr[std::size(pszLabel)] = {};
+		// ※STATUS_BAR_WIDTH_LABELS[3]: ステータスバー文字コード表示領域は大きめにとっておく
+		constexpr auto nStArrNum = std::size(STATUS_BAR_WIDTH_LABELS);
+		int nStArr[nStArrNum] = {};
 		//	To Here
 		int			nAllWidth = rc.right - rc.left;
 		int			nSbxWidth = ::GetSystemMetrics(SM_CXVSCROLL) + ::GetSystemMetrics(SM_CXEDGE); // サイズボックスの幅
@@ -3117,7 +3229,7 @@ LRESULT CEditWnd::OnSize2( WPARAM wParam, LPARAM lParam, bool bUpdateStatus )
 			nStArr[nStArrNum - 1] -= nSbxWidth;
 		}
 		for (int i = nStArrNum - 1; i > 0; --i) {
-			::GetTextExtentPoint32W(hdc, PSZ_ARGS(pszLabel[i]), &sz);
+			::GetTextExtentPoint32W(hdc, PSZ_ARGS(STATUS_BAR_WIDTH_LABELS[i]), &sz);
 			nStArr[i - 1] = nStArr[i] - ( sz.cx + nBdrWidth );
 		}
 
@@ -3130,6 +3242,9 @@ LRESULT CEditWnd::OnSize2( WPARAM wParam, LPARAM lParam, bool bUpdateStatus )
 		}
 
 		ApiWrap::StatusBar_SetParts( m_cStatusBar.GetStatusHwnd(), nStArrNum, nStArr );
+#ifndef SAKURA_DISABLE_INPUT_LATENCY_DISPLAY
+		UpdateInputLatencyStatus();
+#endif
 		if (hFont != nullptr)
 		{
 			::SelectObject(hdc, hFont);
@@ -4446,6 +4561,7 @@ void CEditWnd::Views_DisableSelectArea([[maybe_unused]] bool bRedraw)
 /* すべてのペインで、行番号表示に必要な幅を再設定する（必要なら再描画する） */
 BOOL CEditWnd::DetectWidthOfLineNumberAreaAllPane( bool bRedraw )
 {
+	INPUT_TRACE_SCOPE(widthTrace, "EditLineNumberWidth");
 	if( 1 == GetAllViewCount() ){
 		return GetActiveView().GetTextArea().DetectWidthOfLineNumberArea( bRedraw );
 	}

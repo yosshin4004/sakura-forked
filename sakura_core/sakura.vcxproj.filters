@@ -904,6 +904,9 @@
     <ClInclude Include="..\sakura_core\window\CEditWnd.h">
       <Filter>Cpp Source Files\window</Filter>
     </ClInclude>
+    <ClInclude Include="..\sakura_core\window\CInputDispatchScope.h">
+      <Filter>Cpp Source Files\window</Filter>
+    </ClInclude>
     <ClInclude Include="..\sakura_core\window\CMainStatusBar.h">
       <Filter>Cpp Source Files\window</Filter>
     </ClInclude>
@@ -938,6 +941,9 @@
       <Filter>Cpp Source Files\docplus</Filter>
     </ClInclude>
     <ClInclude Include="..\sakura_core\debug\CRunningTimer.h">
+      <Filter>Cpp Source Files\debug</Filter>
+    </ClInclude>
+    <ClInclude Include="..\sakura_core\debug\CInputLatencyTrace.h">
       <Filter>Cpp Source Files\debug</Filter>
     </ClInclude>
     <ClInclude Include="..\sakura_core\debug\Debug1.h">

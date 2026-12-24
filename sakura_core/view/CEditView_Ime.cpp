@@ -22,6 +22,7 @@
 */
 
 #include "StdAfx.h"
+#include "debug/CInputLatencyTrace.h"
 #include "CEditView.h"
 #include <algorithm>
 #include "charset/CShiftJis.h"
@@ -65,6 +66,7 @@ bool CEditView::IsImeON( void )
 /* IME編集エリアの位置を変更 */
 void CEditView::SetIMECompFormPos( void )
 {
+	INPUT_TRACE_SCOPE(imeTrace, "IMEPosition");
 	//
 	// If current composition form mode is near caret operation,
 	// application should inform IME UI the caret position has been

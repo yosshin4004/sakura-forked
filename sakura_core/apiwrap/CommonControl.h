@@ -9,6 +9,7 @@
 #define SAKURA_COMMONCONTROL_27CF9891_7D70_469F_8AC4_155FA493D7CC_H_
 #pragma once
 
+#include "debug/CInputLatencyTrace.h"
 #include <CommCtrl.h> // コモンコントロール
 
 namespace ApiWrap
@@ -18,14 +19,17 @@ namespace ApiWrap
 	// -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- //
 	inline LRESULT StatusBar_SetText(HWND hwndStatus, WPARAM opt, const WCHAR* str)
 	{
+		INPUT_TRACE_SCOPE(statusMessageTrace, "StatusWriteText");
 		return ::SendMessage( hwndStatus, SB_SETTEXT, opt, (LPARAM)str );
 	}
 	inline LRESULT StatusBar_GetText(HWND hwndStatus, WPARAM opt, WCHAR* str)
 	{
+		INPUT_TRACE_SCOPE(statusMessageTrace, "StatusGetText");
 		return ::SendMessage( hwndStatus, SB_GETTEXT, opt, (LPARAM)str );
 	}
 	inline LRESULT StatusBar_GetTextLength(HWND hwndStatus, WPARAM opt)
 	{
+		INPUT_TRACE_SCOPE(statusMessageTrace, "StatusGetTextLength");
 		return ::SendMessage( hwndStatus, SB_GETTEXTLENGTH, opt, (LPARAM)0 );
 	}
 	inline LRESULT StatusBar_GetRect(HWND hwndStatus, WPARAM opt, RECT* rect)

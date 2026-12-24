@@ -16,6 +16,7 @@
 */
 
 #include "StdAfx.h"
+#include "debug/CInputLatencyTrace.h"
 #include "view/CCaret.h"
 #include "view/CEditView.h"
 #include "view/CTextArea.h"
@@ -131,6 +132,7 @@ CLayoutInt CCaret::MoveCursor(
 	bool			bVertLineDoNotOFF	//!< [in] カーソル位置縦線を消去しない
 )
 {
+	INPUT_TRACE_SCOPE(moveTrace, "MoveCursor");
 	CTextArea& area = m_pEditView->GetTextArea();
 	// スクロール処理
 	CLayoutInt	nScrollRowNum = CLayoutInt(0);
@@ -166,7 +168,10 @@ CLayoutInt CCaret::MoveCursor(
 	bool bDrawPaint = ptWk_CaretPos.GetY2() != m_pEditView->m_nOldUnderLineYBg;
 	m_cUnderLine.SetUnderLineDoNotOFF( bUnderLineDoNotOFF );
 	m_cUnderLine.SetVertLineDoNotOFF( bVertLineDoNotOFF );
-	m_cUnderLine.CaretUnderLineOFF( bScroll, bDrawPaint );	//	YAZAKI
+	{
+		INPUT_TRACE_SCOPE(eraseTrace, "EraseCaretHighlight");
+		m_cUnderLine.CaretUnderLineOFF( bScroll, bDrawPaint );	// YAZAKI
+	}
 	m_cUnderLine.SetUnderLineDoNotOFF( false );
 	m_cUnderLine.SetVertLineDoNotOFF( false );
 	
@@ -310,6 +315,9 @@ CLayoutInt CCaret::MoveCursor(
 				s_recordPos = 0;
 			}
 		}
+		if( nScrollRowNum != 0 ){
+			INPUT_TRACE_VIEW_EVENT("ViewVerticalScroll", m_pEditView->GetHwnd());
+		}
 		/* スクロール */
 		if( t_abs( nScrollColNum ) >= m_pEditView->GetTextArea().m_nViewColNum ||
 			t_abs( nScrollRowNum ) >= m_pEditView->GetTextArea().m_nViewRowNum ){
@@ -359,7 +367,10 @@ CLayoutInt CCaret::MoveCursor(
 		}
 
 		/* スクロールバーの状態を更新する */
-		m_pEditView->AdjustScrollBars(); // 2001/10/20 novice
+		{
+			INPUT_TRACE_SCOPE(scrollBarTrace, "AdjustScrollBars");
+			m_pEditView->AdjustScrollBars(); // 2001/10/20 novice
+		}
 	}
 
 	// 横スクロールが発生したら、ルーラー全体を再描画 2002.02.25 Add By KK
@@ -375,15 +386,23 @@ CLayoutInt CCaret::MoveCursor(
 		ShowEditCaret();
 
 		/* ルーラの再描画 */
-		HDC		hdc = m_pEditView->GetDC();
-		m_pEditView->GetRuler().DispRuler( hdc );
-		m_pEditView->ReleaseDC( hdc );
+		{
+			INPUT_TRACE_SCOPE(rulerTrace, "Ruler");
+			HDC hdc = m_pEditView->GetDC();
+			m_pEditView->GetRuler().DispRuler( hdc );
+			m_pEditView->ReleaseDC( hdc );
+		}
 
 		/* アンダーラインの再描画 */
-		m_cUnderLine.CaretUnderLineON(true, bDrawPaint);
+		{
+			INPUT_TRACE_SCOPE(drawTrace, "DrawCaretHighlight");
+			m_cUnderLine.CaretUnderLineON(true, bDrawPaint);
+		}
 
 		/* キャレットの行桁位置を表示する */
-		ShowCaretPosInfo();
+		if( !GetEditWnd().ScheduleStatusUpdate(*m_pEditView) ){
+			ShowCaretPosInfo();
+		}
 
 		//	Sep. 11, 2004 genta 同期スクロールの関数化
 		//	bScroll == FALSEの時にはスクロールしないので，実行しない
@@ -392,14 +411,20 @@ CLayoutInt CCaret::MoveCursor(
 	}
 
 // 02/09/18 対括弧の強調表示 ai Start	03/02/18 ai mod S
-	m_pEditView->DrawBracketPair( false );
-	m_pEditView->SetBracketPairPos( true );
-	m_pEditView->DrawBracketPair( true );
+	{
+		INPUT_TRACE_SCOPE(bracketTrace, "BracketPair");
+		m_pEditView->DrawBracketPair( false );
+		m_pEditView->SetBracketPairPos( true );
+		m_pEditView->DrawBracketPair( true );
+	}
 // 02/09/18 対括弧の強調表示 ai End		03/02/18 ai mod E
 
 	// アウトライン表示の選択位置を更新
 	CLayoutPoint poCaret = GetCaretLayoutPos();
-	GetEditWnd().m_cDlgFuncList.NotifyCaretMovement( poCaret.GetY2() + 1, poCaret.GetX2() + 1 );
+	{
+		INPUT_TRACE_SCOPE(outlineTrace, "OutlineSelection");
+		GetEditWnd().m_cDlgFuncList.NotifyCaretMovement( poCaret.GetY2() + 1, poCaret.GetX2() + 1 );
+	}
 
 	return nScrollRowNum;
 }
@@ -487,6 +512,7 @@ BOOL CCaret::GetAdjustCursorPos(
 /* キャレットの表示・更新 */
 void CCaret::ShowEditCaret()
 {
+	INPUT_TRACE_SCOPE(caretTrace, "ShowEditCaret");
 	if( m_pEditView->m_bMiniMap ){
 		return;
 	}
@@ -672,6 +698,7 @@ void CCaret::ShowEditCaret()
 //2007.10.17 kobake 重複するコードを整理
 void CCaret::ShowCaretPosInfo()
 {
+	INPUT_TRACE_SCOPE(statusTrace, "CaretPosInfo");
 	//必要なインターフェース
 	const CLayoutMgr* pLayoutMgr=&m_pEditDoc->m_cLayoutMgr;
 	const STypeConfig* pTypes=&m_pEditDoc->m_cDocType.GetDocumentAttribute();
@@ -864,33 +891,31 @@ void CCaret::ShowCaretPosInfo()
 		}
 
 		auto& statusBar = GetEditWnd().m_cStatusBar;
-		// SB_SETTEXT メッセージでステータスバーに文字列を設定する度に再描画が行われるのを防ぐ為に
-		// 設定時にパートのRECTを取得し最後にまとめて再描画を行う
-		HWND hWnd = statusBar.GetStatusHwnd();
-		RECT updatedRect = { 0 };
-		auto setStatusText = [&](int nIndex, int nOption, const WCHAR* pszText) {
-			bool ret = statusBar.SetStatusText(nIndex, nOption, pszText);
-			if (ret) {
-				RECT partRect;
-				ApiWrap::StatusBar_GetRect(hWnd, nIndex, &partRect);
-				::UnionRect(&updatedRect, &updatedRect, &partRect);
-			}
-		};
-		::SendMessage(hWnd, WM_SETREDRAW, FALSE, 0);
+#ifdef SAKURA_TRACE_INPUT
+		static const bool skipStatusUpdate =
+			::GetEnvironmentVariableW(L"SAKURA_TRACE_SKIP_STATUS", nullptr, 0) != 0;
+		if (skipStatusUpdate) {
+			INPUT_TRACE_VIEW_EVENT("StatusSetTextSkipped", hwndStatusBar);
+			return;
+		}
+#endif
+		INPUT_TRACE_SCOPE(textTrace, "StatusSetText");
+		// SB_SETTEXT invalidates changed parts. Let WM_PAINT combine the updates
+		// instead of changing visibility with WM_SETREDRAW and painting per key.
 		if( m_bClearStatus ){
-			setStatusText( 0, SBT_NOBORDERS, L"" );
+			statusBar.SetStatusText( 0, SBT_NOBORDERS, L"" );
 		}
 		int nIndex = 1;
-		setStatusText( nIndex++, 0,             szRowCol );
-		setStatusText( nIndex++, 0,             szEolMode );
-		setStatusText( nIndex++, 0,             szCaretChar );
-		setStatusText( nIndex++, 0,             pszCodeName );
-		setStatusText( nIndex++, SBT_OWNERDRAW, L"" );
-		setStatusText( nIndex++, 0,             szInsMode );
-		setStatusText( nIndex++, 0,             szFontSize );
-		::SendMessage(hWnd, WM_SETREDRAW, TRUE, 0);
-		InvalidateRect(hWnd, &updatedRect, TRUE);
-		UpdateWindow(hWnd);
+		statusBar.SetStatusText( nIndex++, 0, szRowCol );
+		statusBar.SetStatusText( nIndex++, 0, szEolMode );
+		statusBar.SetStatusText( nIndex++, 0, szCaretChar );
+		statusBar.SetStatusText( nIndex++, 0, pszCodeName );
+		statusBar.SetRecordingStatus(
+			GetDllShareData().m_sFlags.m_bRecordingKeyMacro &&
+			GetDllShareData().m_sFlags.m_hwndRecordingKeyMacro == GetEditWnd().GetHwnd() );
+		++nIndex; // Part 5 is the owner-drawn recording indicator.
+		statusBar.SetStatusText( nIndex++, 0, szInsMode );
+		statusBar.SetStatusText( nIndex++, 0, szFontSize );
 	}
 }
 

@@ -719,6 +719,7 @@ LRESULT CEditView::DispatchEvent(
 
 	case WM_PAINT:
 		{
+			INPUT_TRACE_VIEW_SCOPE(paintTrace, "ViewPaint", hwnd);
 			PAINTSTRUCT	ps;
 			hdc = ::BeginPaint( hwnd, &ps );
 			OnPaint( hdc, &ps, FALSE );

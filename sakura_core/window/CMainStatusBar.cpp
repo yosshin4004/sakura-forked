@@ -49,6 +49,7 @@ CMainStatusBar::CMainStatusBar(CEditWnd* pOwner)
 void CMainStatusBar::CreateStatusBar()
 {
 	if( m_hwndStatusBar )return;
+	m_nRecordingStatus = -1;
 
 	/* ステータスバー */
 	m_hwndStatusBar = ::CreateWindowEx(
@@ -206,6 +207,18 @@ bool CMainStatusBar::SetStatusText(int nIndex, int nOption, const WCHAR* pszText
 		ApiWrap::StatusBar_SetText(m_hwndStatusBar, nIndex | nOption, pszText);
 	}
 	return bDraw;
+}
+
+// Unlike text parts, the owner-drawn REC part cannot be compared by text.
+// Its appearance changes only when recording starts or stops for this window.
+void CMainStatusBar::SetRecordingStatus(bool recording)
+{
+	if( !m_hwndStatusBar || m_nRecordingStatus == static_cast<int>(recording) ){
+		return;
+	}
+	if( ApiWrap::StatusBar_SetText(m_hwndStatusBar, 5 | SBT_OWNERDRAW, L"") ){
+		m_nRecordingStatus = static_cast<int>(recording);
+	}
 }
 
 //! プログレスバーの表示/非表示を切り替える

@@ -40,10 +40,12 @@ public:
 
 	//設定
 	bool SetStatusText(int nIndex, int nOption, const WCHAR* pszText, size_t textLen = SIZE_MAX);
+	void SetRecordingStatus(bool recording);
 	void ShowProgressBar(bool bShow) const;
 private:
 	CEditWnd*	m_pOwner;
 	HWND		m_hwndStatusBar = nullptr;
 	HWND		m_hwndProgressBar = nullptr;
+	int		m_nRecordingStatus = -1; // -1: the control has not been initialized.
 };
 #endif /* SAKURA_CMAINSTATUSBAR_E2FC11D7_4513_4F96_BDCC_E9B278ED0718_H_ */

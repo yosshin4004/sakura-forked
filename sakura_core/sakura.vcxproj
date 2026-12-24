@@ -49,10 +49,16 @@
   <PropertyGroup Condition="'$(Configuration)'=='Release'">
     <LinkIncremental>false</LinkIncremental>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(SakuraTraceInput)'=='true'">
+    <SakuraInputTraceDefine>SAKURA_TRACE_INPUT;</SakuraInputTraceDefine>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(SakuraInputLatencyDisplay)'=='false'">
+    <SakuraInputLatencyDisplayDefine>SAKURA_DISABLE_INPUT_LATENCY_DISPLAY;</SakuraInputLatencyDisplayDefine>
+  </PropertyGroup>
   <ItemDefinitionGroup Label="sakura.common">
     <ClCompile>
       <AdditionalIncludeDirectories>..\src\main\cpp;..\src\main\resources;..\sakura_core;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>NOMINMAX;_WIN32_WINNT=_WIN32_WINNT_WIN10;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>NOMINMAX;_WIN32_WINNT=_WIN32_WINNT_WIN10;$(SakuraInputTraceDefine)$(SakuraInputLatencyDisplayDefine)%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <TreatWChar_tAsBuiltInType>true</TreatWChar_tAsBuiltInType>
       <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
       <RuntimeTypeInfo>true</RuntimeTypeInfo>
@@ -245,6 +251,7 @@
     <ClInclude Include="..\sakura_core\env\CSortedTagJumpList.h" />
     <ClInclude Include="..\sakura_core\env\CWriteManager.h" />
     <ClInclude Include="..\sakura_core\debug\CRunningTimer.h" />
+    <ClInclude Include="..\sakura_core\debug\CInputLatencyTrace.h" />
     <ClInclude Include="..\sakura_core\debug\Debug1.h" />
     <ClInclude Include="..\sakura_core\debug\Debug2.h" />
     <ClInclude Include="..\sakura_core\dlg\CDialog.h" />
@@ -464,6 +471,7 @@
     <ClInclude Include="..\sakura_core\view\figures\CFigure_ZenSpace.h" />
     <ClInclude Include="..\sakura_core\window\CAutoScrollWnd.h" />
     <ClInclude Include="..\sakura_core\window\CEditWnd.h" />
+    <ClInclude Include="..\sakura_core\window\CInputDispatchScope.h" />
     <ClInclude Include="..\sakura_core\window\CMainStatusBar.h" />
     <ClInclude Include="..\sakura_core\window\CMainToolBar.h" />
     <ClInclude Include="..\sakura_core\window\CSplitBoxWnd.h" />
