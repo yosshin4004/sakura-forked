@@ -7,6 +7,7 @@
 */
 
 #include "StdAfx.h"
+#include "debug/CInputLatencyTrace.h"
 #include <vector>
 #include <limits.h>
 #pragma comment(lib, "Msimg32.lib")
@@ -546,7 +547,7 @@ COLORREF CEditView::GetBackColorByColorInfo2(const ColorInfo& info, const ColorI
 //                           描画                              //
 // -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- //
 
-void CEditView::OnPaint( HDC _hdc, PAINTSTRUCT *pPs, BOOL bDrawFromComptibleBmp )
+void CEditView::OnPaint( HDC _hdc, PAINTSTRUCT *pPs, BOOL bDrawFromComptibleBmp, int nReuseFromY )
 {
 	if (GetEditWnd().m_pPrintPreview) {
 		return;
@@ -555,7 +556,7 @@ void CEditView::OnPaint( HDC _hdc, PAINTSTRUCT *pPs, BOOL bDrawFromComptibleBmp 
 	if( bChangeFont ){
 		SelectCharWidthCache( CWM_FONT_MINIMAP, CWM_CACHE_LOCAL );
 	}
-	OnPaint2( _hdc, pPs, bDrawFromComptibleBmp );
+	OnPaint2( _hdc, pPs, bDrawFromComptibleBmp, nReuseFromY );
 	if( bChangeFont ){
 		SelectCharWidthCache( CWM_FONT_EDIT, GetEditWnd().GetLogfontCacheMode() );
 	}
@@ -570,7 +571,7 @@ void CEditView::OnPaint( HDC _hdc, PAINTSTRUCT *pPs, BOOL bDrawFromComptibleBmp 
 	@date 2007.09.09 Moca 元々無効化されていた第三パラメータのbUseMemoryDCをbDrawFromComptibleBmpに変更。
 	@date 2009.03.26 ryoji 行番号のみ描画を通常の行描画と分離（効率化）
 */
-void CEditView::OnPaint2( HDC _hdc, PAINTSTRUCT *pPs, BOOL bDrawFromComptibleBmp )
+void CEditView::OnPaint2( HDC _hdc, PAINTSTRUCT *pPs, BOOL bDrawFromComptibleBmp, int nReuseFromY )
 {
 //	MY_RUNNINGTIMER( cRunningTimer, "CEditView::OnPaint" );
 	CGraphics gr(_hdc);
@@ -611,6 +612,8 @@ void CEditView::OnPaint2( HDC _hdc, PAINTSTRUCT *pPs, BOOL bDrawFromComptibleBmp
 		}
 		return;
 	}
+	const bool bCanReuseRows = nReuseFromY >= 0 && m_hdcCompatDC && m_hbmpCompatBMP
+		&& pPs->rcPaint.right <= m_nCompatBMPWidth && pPs->rcPaint.bottom <= m_nCompatBMPHeight;
 	if( (m_hdcCompatDC && nullptr == m_hbmpCompatBMP)
 		 || m_nCompatBMPWidth < (pPs->rcPaint.right - pPs->rcPaint.left)
 		 || m_nCompatBMPHeight < (pPs->rcPaint.bottom - pPs->rcPaint.top) ){
@@ -713,6 +716,24 @@ void CEditView::OnPaint2( HDC _hdc, PAINTSTRUCT *pPs, BOOL bDrawFromComptibleBmp
 	cTextType.SetGraphicsState_WhileThisObj(gr);
 
 	int nTop = pPs->rcPaint.top;
+	int nDrawBottom = pPs->rcPaint.bottom;
+	bool bReuseRows = false;
+	if( bCanReuseRows && bUseMemoryDC && nLineHeight > 0
+		&& nReuseFromY > nTop && nReuseFromY < nDrawBottom
+		&& nReuseFromY - nLineHeight >= GetTextArea().GetAreaTop()
+		&& !::GetUpdateRect(GetHwnd(), nullptr, FALSE) ){
+		INPUT_TRACE_VIEW_SCOPE(reuseTrace, "ViewPaintReuseRows", GetHwnd());
+		const RECT& rcPaint = pPs->rcPaint;
+		bReuseRows = ::BitBlt(gr, rcPaint.left, nReuseFromY,
+			rcPaint.right - rcPaint.left, nDrawBottom - nReuseFromY,
+			gr, rcPaint.left, nReuseFromY - nLineHeight, SRCCOPY) != FALSE;
+		if( bReuseRows ){
+			nDrawBottom = nReuseFromY;
+			RECT rcDraw = rcPaint;
+			rcDraw.bottom = nDrawBottom;
+			gr.PushClipping(rcDraw);
+		}
+	}
 
 	// -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- //
 	//           描画開始レイアウト絶対行 -> nLayoutLine             //
@@ -730,7 +751,7 @@ void CEditView::OnPaint2( HDC _hdc, PAINTSTRUCT *pPs, BOOL bDrawFromComptibleBmp
 	//          描画終了レイアウト絶対行 -> nLayoutLineTo            //
 	// -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- //
 	CLayoutInt nLayoutLineTo = GetTextArea().GetViewTopLine()
-		+ CLayoutInt( ( pPs->rcPaint.bottom - GetTextArea().GetAreaTop() + (nLineHeight - 1) ) / nLineHeight ) - 1;	// 2007.02.17 ryoji 計算を精密化
+		+ CLayoutInt( ( nDrawBottom - GetTextArea().GetAreaTop() + (nLineHeight - 1) ) / nLineHeight ) - 1;	// 2007.02.17 ryoji 計算を精密化
 
 	// -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- //
 	//                         描画座標                            //
@@ -757,6 +778,10 @@ void CEditView::OnPaint2( HDC _hdc, PAINTSTRUCT *pPs, BOOL bDrawFromComptibleBmp
 		;
 
 	//必要な行を描画する	// 2009.03.26 ryoji 行番号のみ描画を通常の行描画と分離（効率化）
+#ifdef SAKURA_TRACE_INPUT
+	const CLayoutInt firstDrawLine = sPos.GetDrawLine();
+	INPUT_TRACE_VIEW_SCOPE(linesTrace, "ViewPaintLines", GetHwnd());
+#endif
 	if(pPs->rcPaint.right <= GetTextArea().GetAreaLeft()){
 		while(sPos.GetLayoutLineRef() <= nLayoutLineTo)
 		{
@@ -816,6 +841,12 @@ void CEditView::OnPaint2( HDC _hdc, PAINTSTRUCT *pPs, BOOL bDrawFromComptibleBmp
 		}
 	}
 
+#ifdef SAKURA_TRACE_INPUT
+	linesTrace.Finish(0, 0, (Int)(sPos.GetDrawLine() - firstDrawLine));
+#endif
+	if( bReuseRows ){
+		gr.PopClipping();
+	}
 	cTextType.RewindGraphicsState(gr);
 
 	// -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- //
@@ -834,17 +865,24 @@ void CEditView::OnPaint2( HDC _hdc, PAINTSTRUCT *pPs, BOOL bDrawFromComptibleBmp
 		// 2010.10.11 先に描くと背景固定のスクロールなどでの表示が不自然になる
 		DrawBracketPair( false );
 
+		const int width = pPs->rcPaint.right - pPs->rcPaint.left;
+		const int height = pPs->rcPaint.bottom - pPs->rcPaint.top;
+		INPUT_TRACE_VIEW_SCOPE(blitTrace, "ViewPaintBitBlt", GetHwnd());
 		::BitBlt(
 			hdcOld,
 			pPs->rcPaint.left,
 			pPs->rcPaint.top,
-			pPs->rcPaint.right - pPs->rcPaint.left,
-			pPs->rcPaint.bottom - pPs->rcPaint.top,
+			width,
+			height,
 			gr,
 			pPs->rcPaint.left,
 			pPs->rcPaint.top,
 			SRCCOPY
 		);
+#ifdef SAKURA_TRACE_INPUT
+		blitTrace.Finish(width, height, 0, pPs->rcPaint.left, pPs->rcPaint.top,
+			static_cast<LONGLONG>(GetTextArea().GetViewTopLine()));
+#endif
 	}
 
 	// From Here 2007.09.09 Moca 互換BMPによる画面バッファ

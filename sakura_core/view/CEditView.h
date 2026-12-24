@@ -25,6 +25,7 @@
 #define SAKURA_CEDITVIEW_54DE503F_6F97_4A16_8165_27F5F0D232E2_H_
 #pragma once
 
+#include "debug/CInputLatencyTrace.h"
 #include <Windows.h>
 #include <ObjIdl.h>  // LPDATAOBJECT
 #include <shellapi.h>  // HDROP
@@ -153,15 +154,22 @@ public:
 	void CopyViewStatus( CEditView* ) const;					/* 自分の表示状態を他のビューにコピー */
 
 	HWND GetHwnd() const { return m_hWnd; }
-	void InvalidateRect(LPCRECT lpRect, BOOL bErase = TRUE) { ::InvalidateRect(m_hWnd, lpRect, bErase); }
+	void InvalidateRect(LPCRECT lpRect, BOOL bErase = TRUE) {
+		INPUT_TRACE_VIEW_EVENT("ViewInvalidate", m_hWnd);
+		::InvalidateRect(m_hWnd, lpRect, bErase);
+	}
 	int ScrollWindowEx(int dx, int dy, const RECT* prcScroll, const RECT* prcClip, HRGN hrgnUpdate, RECT* prcUpdate, UINT uFlags) {
+		INPUT_TRACE_VIEW_SCOPE(scrollTrace, "ViewScrollWindowEx", m_hWnd);
 		return ::ScrollWindowEx(m_hWnd, dx, dy, prcScroll, prcClip, hrgnUpdate, prcUpdate, uFlags);
 	}
 	HDC GetDC() const { return ::GetDC(m_hWnd); }
 	int ReleaseDC(HDC hdc) const { return ::ReleaseDC(m_hWnd, hdc); }
 	BOOL CreateCaret(HBITMAP hBitmap, int nWidth, int nHeight) { return ::CreateCaret(m_hWnd, hBitmap, nWidth, nHeight); }
 	BOOL ClientToScreen(LPPOINT lpPoint) const { return ::ClientToScreen(m_hWnd, lpPoint); }
-	BOOL UpdateWindow() { return ::UpdateWindow(m_hWnd); }
+	BOOL UpdateWindow() {
+		INPUT_TRACE_VIEW_SCOPE(updateTrace, "ViewUpdateWindow", m_hWnd);
+		return ::UpdateWindow(m_hWnd);
+	}
 	HWND SetFocus() { return ::SetFocus(m_hWnd); }
 	BOOL GetClientRect(LPRECT lpRect) const { return ::GetClientRect(m_hWnd, lpRect); }
 
@@ -190,8 +198,8 @@ public:
 	LRESULT DispatchEvent(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 	//
 	void OnChangeSetting();										/* 設定変更を反映させる */
-	void OnPaint(HDC _hdc, PAINTSTRUCT *pPs, BOOL bDrawFromComptibleBmp);			/* 通常の描画処理 */
-	void OnPaint2(HDC _hdc, PAINTSTRUCT *pPs, BOOL bDrawFromComptibleBmp);			/* 通常の描画処理 */
+	void OnPaint(HDC _hdc, PAINTSTRUCT *pPs, BOOL bDrawFromComptibleBmp, int nReuseFromY = -1);			/* 通常の描画処理 */
+	void OnPaint2(HDC _hdc, PAINTSTRUCT *pPs, BOOL bDrawFromComptibleBmp, int nReuseFromY);			/* 通常の描画処理 */
 	void DrawBackImage(HDC hdc, RECT& rcPaint, HDC hdcBgImg);
 	void OnTimer(HWND hwnd, UINT uMsg, UINT_PTR idEvent, DWORD dwTime);
 	//ウィンドウ
@@ -388,7 +396,8 @@ public:
 		const wchar_t*	pData,
 		int				nDataLen,
 		CLayoutPoint*	pptNewPos,	//挿入された部分の次の位置のデータ位置
-		bool			bRedraw
+		bool			bRedraw,
+		bool			bReuseUnchangedRows = false
 	);
 
 	/* データ置換 削除&挿入にも使える */
@@ -458,6 +467,9 @@ public:
 	bool GetCurrentTextForSearchDlg(CNativeW& cmemCurText, bool bGetHistory = false );		/* 現在カーソル位置単語または選択範囲より検索等のキーを取得（ダイアログ用） 2006.08.23 ryoji */
 
 private:
+	int GetInsertedRowReuseY(CLayoutInt nReuseFromLine, int nPaintTop,
+		CLayoutInt viewTopBefore, CLayoutInt viewLeftBefore, const RECT& viewAreaBefore) const;
+
 	/* インクリメンタルサーチ */ 
 	//2004.10.24 isearch migemo
 	void ISearchEnter( ESearchMode mode, ESearchDirection direction);

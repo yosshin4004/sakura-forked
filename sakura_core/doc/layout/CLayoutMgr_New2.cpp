@@ -13,6 +13,7 @@
 	Please contact the copyright holder to use this code for other purpose.
 */
 #include "StdAfx.h"
+#include "debug/CInputLatencyTrace.h"
 #include <stdlib.h>
 #include "CLayoutMgr.h"
 #include "CLayout.h" // 2002/2/10 aroka
@@ -25,6 +26,7 @@ void CLayoutMgr::ReplaceData_CLayoutMgr(
 	LayoutReplaceArg*	pArg
 )
 {
+	INPUT_TRACE_SCOPE(layoutTrace, "EditLayoutReplace");
 	CLayoutInt	nWork_nLines = m_nLines;	//変更前の全行数の保存	@@@ 2002.04.19 MIK
 
 	/* 置換先頭位置のレイアウト情報 */
@@ -135,6 +137,7 @@ void CLayoutMgr::ReplaceData_CLayoutMgr(
 	ctwArg.bInsData     = (pArg->pInsData && pArg->pInsData->size()) ? TRUE : FALSE;			// 追加文字列の有無
 
 	/* 指定レイアウト行に対応する論理行の次の論理行から指定論理行数だけ再レイアウトする */
+	const CLayoutInt nLinesBeforeLayout = m_nLines;
 	CLayoutInt nAddInsLineNum;
 	pArg->nModLineTo = DoLayout_Range(
 		pLayoutPrev,
@@ -147,7 +150,13 @@ void CLayoutMgr::ReplaceData_CLayoutMgr(
 		&nAddInsLineNum
 	);
 
-	pArg->nAddLineNum = m_nLines - nWork_nLines;	//変更後の全行数との差分	@@@ 2002.04.19 MIK
+	// 再生成した表示行と、色分けの状態だけを更新した表示行の両方を除く。
+	const CLayoutInt nUnchangedLayoutFrom =
+		nLineWork + (m_nLines - nLinesBeforeLayout) + nAddInsLineNum;
+	pArg->nUnchangedLayoutFrom = nUnchangedLayoutFrom < m_nLines
+		? nUnchangedLayoutFrom : CLayoutInt(-1);
+	pArg->nLayoutLineDelta = m_nLines - nWork_nLines;
+	pArg->nAddLineNum = pArg->nLayoutLineDelta;	//変更後の全行数との差分	@@@ 2002.04.19 MIK
 	if( 0 == pArg->nAddLineNum )
 		pArg->nAddLineNum = nModifyLayoutLinesOld - pArg->nModLineTo;	/* 再描画ヒント レイアウト行の増減 */
 	pArg->nModLineFrom = pArg->sDelRange.GetFrom().GetY2();	/* 再描画ヒント 変更されたレイアウト行From */

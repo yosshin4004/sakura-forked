@@ -68,6 +68,8 @@ struct LayoutReplaceArg {
 	CLayoutInt		nAddLineNum;	//!< [out] 再描画ヒント レイアウト行の増減
 	CLayoutInt		nModLineFrom;	//!< [out] 再描画ヒント 変更されたレイアウト行From(レイアウト行の増減が0のとき使う)
 	CLayoutInt		nModLineTo;		//!< [out] 再描画ヒント 変更されたレイアウト行To(レイアウト行の増減が0のとき使う)
+	CLayoutInt		nLayoutLineDelta;	//!< [out] 実際のレイアウト行数の増減
+	CLayoutInt		nUnchangedLayoutFrom;	//!< [out] 更新していない最初のレイアウト行。なければ -1。
 	CLayoutPoint	ptLayoutNew;	//!< [out]挿入された部分の次の位置の位置(レイアウト桁位置, レイアウト行)
 	int				nDelSeq;		//!< [in]削除行のOpeシーケンス
 	int				nInsSeq;		//!< [out]挿入行の元のシーケンス

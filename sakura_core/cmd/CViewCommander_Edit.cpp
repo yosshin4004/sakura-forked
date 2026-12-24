@@ -19,6 +19,7 @@
 */
 
 #include "StdAfx.h"
+#include "debug/CInputLatencyTrace.h"
 #include "CViewCommander.h"
 #include "CViewCommander_inline.h"
 
@@ -49,7 +50,9 @@ void CViewCommander::Command_WCHAR( wchar_t wcChar, bool bConvertEOL )
 
 	/* 現在位置にデータを挿入 */
 	CNativeW cmemDataW2(&wcChar, 1);
-	if( WCODE::IsLineDelimiter(wcChar, GetDllShareData().m_Common.m_sEdit.m_bEnableExtEol) ){ 
+	const bool bLineBreak = WCODE::IsLineDelimiter(wcChar, GetDllShareData().m_Common.m_sEdit.m_bEnableExtEol);
+	const bool bReuseUnchangedRows = bLineBreak && !m_pCommanderView->GetSelectionInfo().IsTextSelected();
+	if( bLineBreak ){
 		/* 現在、Enterなどで挿入する改行コードの種類を取得 */
 		if( bConvertEOL ){
 			CEol cWork = GetDocument()->m_cDocEditor.GetNewLineCode();
@@ -145,6 +148,10 @@ end_of_for:;
 		}
 	}
 
+#ifdef SAKURA_TRACE_INPUT
+	CInputLatencyTrace::RecordViewTop("EditInsertViewportBefore", m_pCommanderView->GetHwnd(),
+		static_cast<LONGLONG>(m_pCommanderView->GetTextArea().GetViewTopLine()));
+#endif
 	//本文に挿入する
 	CLayoutPoint ptLayoutNew;
 	m_pCommanderView->InsertData_CEditView(
@@ -152,12 +159,18 @@ end_of_for:;
 		cmemDataW2.GetStringPtr(),
 		cmemDataW2.GetStringLength(),
 		&ptLayoutNew,
-		true
+		true,
+		bReuseUnchangedRows
 	);
 
 	/* 挿入データの最後へカーソルを移動 */
 	GetCaret().MoveCursor( ptLayoutNew, true );
 	GetCaret().m_nCaretPosX_Prev = GetCaret().GetCaretLayoutPos().GetX2();
+
+#ifdef SAKURA_TRACE_INPUT
+	CInputLatencyTrace::RecordViewTop("EditInsertViewportAfter", m_pCommanderView->GetHwnd(),
+		static_cast<LONGLONG>(m_pCommanderView->GetTextArea().GetViewTopLine()));
+#endif
 
 	/* スマートインデント */
 	ESmartIndentType nSIndentType = m_pCommanderView->m_pTypeData->m_eSmartIndent;

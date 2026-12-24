@@ -20,6 +20,8 @@
 	Please contact the copyright holder to use this code for other purpose.
 */
 #include "StdAfx.h"
+#include "debug/CInputLatencyTrace.h"
+#include "window/CInputDispatchScope.h"
 #include "view/CEditView.h"
 #include "agent/CSearchAgent.h"
 #include "uiparts/CWaitCursor.h"
@@ -59,6 +61,35 @@ static void StringToOpeLineData(const wchar_t* pLineData, int nLineDataLen, COpe
 	}
 }
 
+int CEditView::GetInsertedRowReuseY(CLayoutInt nReuseFromLine, int nPaintTop,
+	CLayoutInt viewTopBefore, CLayoutInt viewLeftBefore, const RECT& viewAreaBefore) const
+{
+	const auto& area = GetTextArea();
+	const auto viewTop = area.GetViewTopLine();
+	const auto viewBottom = area.GetBottomLine();
+	const RECT viewArea = area.GetAreaRect();
+	if( nPaintTop < area.GetAreaTop() || nReuseFromLine <= viewTop
+		|| nReuseFromLine >= viewBottom || viewBottom >= m_pcEditDoc->m_cLayoutMgr.GetLineCount()
+		|| viewTopBefore != viewTop || viewLeftBefore != area.GetViewLeftCol()
+		|| !::EqualRect(&viewAreaBefore, &viewArea) ){
+		return -1;
+	}
+
+	const auto& colors = m_pTypeData->m_ColorInfoArr;
+	if( m_bDoing_UndoRedo || GetEditWnd().GetAllViewCount() != 1
+		|| m_pcEditDoc->m_nTextWrapMethodCur != WRAP_NO_TEXT_WRAP
+		|| IsBkBitmap() || m_pTypeData->m_nLineSpace <= 0
+		|| colors[COLORIDX_GYOU].m_bDisp
+		|| colors[COLORIDX_EVENLINEBG].m_bDisp
+		|| colors[COLORIDX_CURSORVLINE].m_bDisp
+		|| colors[COLORIDX_VERTLINE].m_bDisp
+		|| !InputLatencyMitigationsEnabled() ){
+		return -1;
+	}
+
+	return area.GenerateYPx(nReuseFromLine);
+}
+
 /*!	現在位置にデータを挿入 Ver0
 
 	@date 2002/03/24 YAZAKI bUndo削除
@@ -68,9 +99,11 @@ void CEditView::InsertData_CEditView(
 	const wchar_t*	pData,			// [in] 挿入テキスト
 	int				nDataLen,		// [in] 挿入テキスト長。文字単位。
 	CLayoutPoint*	pptNewPos,		// [out] 挿入された部分の次の位置のレイアウト位置
-	bool			bRedraw
+	bool			bRedraw,
+	bool			bReuseUnchangedRows
 )
 {
+	INPUT_TRACE_SCOPE(insertTrace, "EditViewInsert");
 #ifdef _DEBUG
 	MY_RUNNINGTIMER( cRunningTimer, L"CEditView::InsertData_CEditView" );
 #endif
@@ -190,6 +223,12 @@ void CEditView::InsertData_CEditView(
 		);
 	}
 
+	// 描画済みの行を再利用するには、挿入の前後で表示座標が一致する必要がある。
+	const auto viewTopBefore = GetTextArea().GetViewTopLine();
+	const auto viewLeftBefore = GetTextArea().GetViewLeftCol();
+	const RECT viewAreaBefore = GetTextArea().GetAreaRect();
+	CLayoutInt nReuseFromLine(-1);
+
 	// 文字列挿入
 	CLayoutInt	nModifyLayoutLinesOld=CLayoutInt(0);
 	CLayoutInt	nInsLineNum;		/* 挿入によって増えたレイアウト行の数 */
@@ -202,6 +241,9 @@ void CEditView::InsertData_CEditView(
 		arg.nDelSeq = opeSeq;
 		m_pcEditDoc->m_cLayoutMgr.ReplaceData_CLayoutMgr( &arg );
 		nInsLineNum = arg.nAddLineNum;
+		if( bReuseUnchangedRows && arg.nLayoutLineDelta == CLayoutInt(1) ){
+			nReuseFromLine = arg.nUnchangedLayoutFrom;
+		}
 		nModifyLayoutLinesOld = arg.nModLineTo - arg.nModLineFrom + 1;
 		*pptNewPos = arg.ptLayoutNew;
 		nInsSeq = arg.nInsSeq;
@@ -306,9 +348,15 @@ void CEditView::InsertData_CEditView(
 				nLayoutTop = nStartLine;
 				nLayoutBottom = nStartLine + nModifyLayoutLinesOld;
 			}
-			HDC hdc = this->GetDC();
-			OnPaint( hdc, &ps, FALSE );
-			this->ReleaseDC( hdc );
+			{
+				INPUT_TRACE_SCOPE(paintTrace, "EditInsertPaint");
+				const int nReuseFromY = bHintPrev || bHintNext ? -1 :
+					GetInsertedRowReuseY(nReuseFromLine, ps.rcPaint.top,
+						viewTopBefore, viewLeftBefore, viewAreaBefore);
+				HDC hdc = this->GetDC();
+				OnPaint( hdc, &ps, FALSE, nReuseFromY );
+				this->ReleaseDC( hdc );
+			}
 			// 2014.07.16 他のビュー(ミニマップ)の再描画を抑制する
 			if( 0 == nInsLineNum ){
 				for(int i = 0; i < GetEditWnd().GetAllViewCount(); i++ ){
@@ -713,6 +761,7 @@ bool CEditView::ReplaceData_CEditView3(
 	const CLogicRange*	psDelRangeLogicFast
 )
 {
+	INPUT_TRACE_SCOPE(replaceTrace, "EditViewReplace");
 	assert( (bFastMode && bRedraw == false) || (!bFastMode) ); // bFastModeのときは bReadraw == false
 	bool bUpdateAll = true;
 
@@ -845,6 +894,7 @@ bool CEditView::ReplaceData_CEditView3(
 	else{
 		/* 再描画 */
 		if( bRedraw ){
+			INPUT_TRACE_SCOPE(redrawTrace, "EditViewRedraw");
 			/* 再描画ヒント レイアウト行の増減 */
 			//	Jan. 30, 2001 genta	貼り付けで行数が減る場合の考慮が抜けていた
 			if( 0 != LRArg.nAddLineNum ){
